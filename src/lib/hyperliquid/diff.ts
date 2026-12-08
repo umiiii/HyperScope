@@ -62,6 +62,13 @@ function absoluteSize(size: string) {
   return visibleFraction ? `${groupedInteger}.${visibleFraction}` : groupedInteger;
 }
 
+/** The position's total size with its side as the sign: `+` long, `-` short. */
+function signedSize(size: string) {
+  const sign = decimalSign(size);
+  if (sign === 0) return "0";
+  return `${sign > 0 ? "+" : "-"}${absoluteSize(size)}`;
+}
+
 export type PositionDirection = "long" | "short";
 
 /** The side a change leaves the position on: its new side, or the side it held
@@ -114,6 +121,46 @@ export function describePositionChange(change: PositionChangeDescriptor): string
     default:
       return null;
   }
+}
+
+/**
+ * Renders the push line for a change. Every line carries the position's total
+ * size signed by side (`+` long, `-` short), so the device sees which way the
+ * position stands without opening the app. Falls back to the timeline summary
+ * when the snapshots the change kind needs are missing.
+ */
+export function describePushChange(change: PositionChange): string {
+  const { before, after } = change;
+  const label = displayPosition(change.dex, change.coin);
+
+  switch (change.kind) {
+    case "opened":
+      if (after) return `${label} 开仓 · ${signedSize(after.size)}`;
+      break;
+    case "closed":
+      if (before) return `${label} 平仓 · ${signedSize(before.size)} → 0`;
+      break;
+    case "flipped":
+    case "increased":
+    case "reduced":
+      if (before && after) {
+        const action = { flipped: "反向", increased: "加仓", reduced: "减仓" }[change.kind];
+        return `${label} ${action} · ${signedSize(before.size)} → ${signedSize(after.size)}`;
+      }
+      break;
+    case "leverage_changed":
+      if (before && after) {
+        return `${label} 杠杆调整 · ${before.leverageValue}x → ${after.leverageValue}x · 持仓 ${signedSize(after.size)}`;
+      }
+      break;
+    case "entry_price_changed":
+      if (before && after) {
+        return `${label} 入场价更新 · ${before.entryPrice ?? "—"} → ${after.entryPrice ?? "—"} · 持仓 ${signedSize(after.size)}`;
+      }
+      break;
+  }
+
+  return change.summary;
 }
 
 function buildChange(
