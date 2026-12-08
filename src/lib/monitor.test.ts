@@ -422,8 +422,23 @@ test("同一地址同一 ticker 同方向在冷却窗口内只推送一次", asy
   assert.equal(reduced.changes[0]?.kind, "reduced");
   assert.equal(reduced.notified.length, 1);
 
-  const afterWindow = await pool.query("SELECT 1 FROM notification_outbox");
-  assert.equal(afterWindow.rowCount, 2, "冷却过期后应重新推送");
+  const afterWindow = await pool.query(
+    "SELECT body FROM notification_outbox",
+  );
+  assert.deepEqual(
+    afterWindow.rows.map((row: { body: string }) => row.body).sort(),
+    ["BTC 减仓 · +0.2 → +0.15", "BTC 开仓 · +0.1"],
+    "冷却过期后应重新推送，推送以正负号总量表示多空",
+  );
+
+  const timeline = await pool.query(
+    "SELECT summary FROM position_changes WHERE kind = 'opened'",
+  );
+  assert.deepEqual(
+    timeline.rows.map((row: { summary: string }) => row.summary),
+    ["BTC 开仓 · 多仓 0.1"],
+    "仓位变动记录保留原有文案",
+  );
 });
 
 test("冷却按方向与 ticker 分别计算", async (t) => {
@@ -480,11 +495,16 @@ test("冷却按方向与 ticker 分别计算", async (t) => {
   const cooldowns = await pool.query(
     "SELECT coin, direction FROM notification_cooldowns ORDER BY coin, direction",
   );
-  const notifications = await pool.query("SELECT 1 FROM notification_outbox");
+  const notifications = await pool.query(
+    "SELECT body FROM notification_outbox",
+  );
   assert.deepEqual(cooldowns.rows, [
     { coin: "BTC", direction: "long" },
     { coin: "BTC", direction: "short" },
     { coin: "ETH", direction: "long" },
   ]);
-  assert.equal(notifications.rowCount, 2);
+  assert.deepEqual(notifications.rows.map((row: { body: string }) => row.body).sort(), [
+    "BTC 反向 · +0.1 → -0.1，另有 1 项变动",
+    "BTC 开仓 · +0.1",
+  ]);
 });

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { ensureSchema, getDatabasePool, withTransaction } from "@/lib/db";
 import {
+  describePushChange,
   detectPositionChanges,
   positionChangeDirection,
 } from "@/lib/hyperliquid/diff";
@@ -234,10 +235,11 @@ async function recordChanges(
 
   if (notified.length > 0) {
     const displayName = address.label || `${address.address.slice(0, 6)}…${address.address.slice(-4)}`;
+    const lead = describePushChange(notified[0]);
     const body =
       notified.length === 1
-        ? notified[0].summary
-        : `${notified[0].summary}，另有 ${notified.length - 1} 项变动`;
+        ? lead
+        : `${lead}，另有 ${notified.length - 1} 项变动`;
     await client.query(
       `
         INSERT INTO notification_outbox (

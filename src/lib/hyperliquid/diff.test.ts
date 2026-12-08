@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  describePushChange,
   detectPositionChanges,
   positionChangeDirection,
 } from "@/lib/hyperliquid/diff";
@@ -114,4 +115,51 @@ test("变动方向取变动后的仓位方向，平仓则取原方向", () => {
   assert.equal(positionChangeDirection({ before: short, after: null }), "short");
   assert.equal(positionChangeDirection({ before: long, after: short }), "short");
   assert.equal(positionChangeDirection({ before: short, after: long }), "long");
+});
+
+test("推送文案以正负号总量表示多空", () => {
+  const push = (before: PositionSnapshot[], after: PositionSnapshot[]) =>
+    detectPositionChanges(before, after).map(describePushChange);
+
+  assert.deepEqual(push([], [position({ size: "1234.5" })]), ["BTC 开仓 · +1,234.5"]);
+  assert.deepEqual(push([], [position({ size: "-0.25" })]), ["BTC 开仓 · -0.25"]);
+  assert.deepEqual(push([position({ size: "-2" })], []), ["BTC 平仓 · -2 → 0"]);
+  assert.deepEqual(
+    push([position({ size: "1" })], [position({ size: "1.5" })]),
+    ["BTC 加仓 · +1 → +1.5"],
+  );
+  assert.deepEqual(
+    push([position({ size: "-3" })], [position({ size: "-1" })]),
+    ["BTC 减仓 · -3 → -1"],
+  );
+  assert.deepEqual(
+    push([position({ size: "0.5" })], [position({ size: "-0.3" })]),
+    ["BTC 反向 · +0.5 → -0.3"],
+  );
+  assert.deepEqual(
+    push([position({ size: "-1" })], [position({ size: "-1", leverageValue: 20 })]),
+    ["BTC 杠杆调整 · 10x → 20x · 持仓 -1"],
+  );
+  assert.deepEqual(
+    push([position()], [position({ entryPrice: "101000" })]),
+    ["BTC 入场价更新 · 100000.0 → 101000 · 持仓 +1"],
+  );
+  assert.deepEqual(
+    push([], [position({ dex: "xyz", coin: "xyz:TSLA", size: "-7" })]),
+    ["XYZ · TSLA 开仓 · -7"],
+  );
+});
+
+test("推送文案缺少快照时退回时间线摘要", () => {
+  assert.equal(
+    describePushChange({
+      dex: "",
+      coin: "BTC",
+      kind: "increased",
+      before: null,
+      after: position(),
+      summary: "BTC",
+    }),
+    "BTC",
+  );
 });
